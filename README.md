@@ -1,5 +1,5 @@
 # giraffe-parameter-search
-Workflow for testing vg giraffe parameters
+Workflow for generating, testing, and comparing vg giraffe parameters.
 
 Contents:
 * Experiment config file `config.yaml` 
