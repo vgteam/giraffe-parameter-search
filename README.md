@@ -1,5 +1,5 @@
 # giraffe-parameter-search
-Workflow for generating, testing, and comparing vg giraffe parameters. Parts of this code are reworked from the (long-read-giraffe-experiments)[https://github.com/vgteam/long-read-giraffe-experiments] repo. 
+Workflow for generating, testing, and comparing vg giraffe parameters. Parts of this code are reworked from the [long-read-giraffe-experiments](https://github.com/vgteam/long-read-giraffe-experiments) repo. 
 
 Contents:
 * Experiment config file `config.yaml` 
