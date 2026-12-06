@@ -48,3 +48,8 @@ conda create -n giraffe-param-search -c conda-forge -c bioconda snakemake=9.13.7
 ## TODO
 - Add mismapped statistic
 - Add variant calling sub snakefile
+
+***
+
+### AI Use Statement
+No generative AI was used in the structuring or ideation of this repository, nor in the writing of comments and the majority of code. Claude Sonnet 5.5 was used to debug parts of the code, and its suggestions, once verified, were incorporated on individual lines. 
