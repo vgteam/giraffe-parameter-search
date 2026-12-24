@@ -111,26 +111,26 @@ class Parameter:
 ParameterSearch is used to store information about a set of parameters.
 Define the parameters to be searched in the parameter config file (default is CONFIG_FILE)
 This must be a tsv with values:
-#name   type    min_val max_val default sampling_strategy   mean(OPTIONAL)
-Where name is the name of the flag that giraffe uses
+
+#name   type    min_val max_val default sampling_strategy   mean<OPTIONAL>
+
+Where:
+name is the name of the flag that giraffe uses
 type is the data type (int or float)
-min and max val are the range of values that the parameter can take
-default is the default value from giraffe. This is used to unify old runs missing parameters
-sampling_strategy is how we sample the values from the range ("uniform", "log")
-you can also sample from the truncated normal or lognormal distributions ("lognormal", "truncated_normal")
+min and max val are the absolute range of values that the parameter can take
+default is the default value from giraffe. This is used to unify old runs missing parameters and/or to run a default benchmark
+sampling_strategy is what distribution to sample from ("uniform", "log", "lognormal", "truncated_normal")
 if desired, you can add a 7th column to the tsv titled mean for use in normal distributions
 
-Randomly sample the parameter space with sample_parameter_space(), giving it the number of sets to return.
-  This will write the sampled parameters to hash_to_parameters_file
-  This gets exposed to the command line with add_random_parameters.py
+There are two main options:
+
+Randomly sample the parameter space with sample_new_parameters(), generating new parameter sets.
+  Runs by default. Use with --count.
+  This will write the sampled parameters to hash_to_parameters_file.
 Load previously generated parameter sets from hash_to_parameters_file with load_parameters_from_file().
+  Runs when using --append.
   This can also be used to run a specific parameter set. Manually write to the hash_to_parameters_file and 
   use "." as a placeholder for the hash value. It will get filled in automatically.
-  This automatically gets run every time ParameterSearch is initialized.
-get_hashes_and_parameter_strings() is a generator for returning a tuple of hash value and parameter string for running
-  in giraffe. It returns everything stored in the ParameterSearch from sample_parameter_space() and 
-  load_parameters_from_file()
-get_hashes() is a generator just for the hashes
 '''
 class ParameterSearch:
     def __init__(self, append, config=CONFIG_FILE, hash_to_parameters_file = HASH_TO_PARAMETERS_FILE):
@@ -192,12 +192,23 @@ class ParameterSearch:
         """
         Write whatever is in the hash_to_parameters bidict to the output file.
         Bidict automatically removes repeated entries.
+        Used by load_parameters_from_file() and sample_new_parameters().
         """
         f = open(self.hash_to_parameters_file, "w")
         f.write("#hash\t" + '\t'.join(param.name for param in self.parameters))
         for k, v in self.hash_to_parameters.items():
             f.write('\n' + k + '\t' + '\t'.join(str(x) for x in v))
         f.close()
+
+    def parameter_tuple_to_hash(self, parameter_tuple):
+        """
+        Given a tuple representing a set of parameters, return the hash as a string.
+        Used by load_parameters_from_file() and sample_new_parameters().
+        """
+        if parameter_tuple in self.hash_to_parameters.inverse:
+            return self.hash_to_parameters.inverse[parameter_tuple]
+        else:
+            return str(abs(hash(parameter_tuple)))[:20];
 
     def load_parameters_from_file(self):
         """
@@ -224,21 +235,10 @@ class ParameterSearch:
         
         self.save_parameters_to_file()
 
-    
-    def parameter_tuple_to_hash(self, parameter_tuple):
-        """
-        Given a tuple representing a set of parameters, return the hash as a string
-        TODO: Idk about this...
-        """
-        if parameter_tuple in self.hash_to_parameters.inverse:
-            return self.hash_to_parameters.inverse[parameter_tuple]
-        else:
-            return str(abs(hash(parameter_tuple)))[:20];
-
-
-    def sample_parameter_space(self, count, benchmark_default, benchmark_mean, static):
+    def sample_new_parameters(self, count, benchmark_default, benchmark_mean):
         """
         Sample the parameter space and save the new parameters to HASH_TO_PARAMETERS.
+        Used in main() only.
         """
 
         if benchmark_default:
@@ -247,27 +247,12 @@ class ParameterSearch:
             hash_val = self.parameter_tuple_to_hash(benchmark_tuple)
             self.hash_to_parameters[hash_val] = benchmark_tuple
 
-            #f.write("\n" + hash_val + "\t" + '\t'.join([str(x) for x in benchmark_tuple]))
-
         if benchmark_mean:
             #add benchmark of mean values
             mean_tuple = tuple(param.mean for param in self.parameters)
             hash_val = self.parameter_tuple_to_hash(mean_tuple)
             self.hash_to_parameters[hash_val] = mean_tuple
-            #f.write("\n" + hash_val + "\t" + '\t'.join([str(x) for x in mean_tuple]))
 
-        if static:
-            params = [
-                {'chain-score-threshold': 234, 'min-chain-score-per-base': 0.24},
-                {'chain-score-threshold': 888, 'min-chain-score-per-base': 0.29653052746724856},
-                {'chain-score-threshold': 655, 'min-chain-score-per-base': 0.1562669394283844},
-                {'chain-score-threshold': 816, 'min-chain-score-per-base': 0.3496272108061814},
-                {'chain-score-threshold': 131, 'min-chain-score-per-base': 0.6171943193443219}
-            ]
-            for param in params:
-                parameter_tuple = tuple(val for key, val in param.items())
-                hash_val = self.parameter_tuple_to_hash(parameter_tuple)
-                self.hash_to_parameters[hash_val] = parameter_tuple
         else:
             for i in range(count):
                 parameter_tuple = tuple([param.sample() for param in self.parameters])
@@ -276,18 +261,10 @@ class ParameterSearch:
 
         self.save_parameters_to_file()
         
-    
-    def get_hashes(self):
-        hashes = []
-        for hash_val, parameter_tuple in self.hash_to_parameters.items():
-            hashes.append(hash_val)
-        return hashes
-
-
 
 def get_parameter_flags(df):
     """
-    This function is a utility used by the Snakefile to get parameter flags for vg giraffe.
+    This function is a utility used by the Snakefile to get parameter flags styled for vg giraffe.
 
     Input: pandas dataframe representing contents of hash_to_parameters.tsv (params_df in Snakefile)
     Output: {hash: ["--flag value", ...]}
@@ -320,16 +297,16 @@ def main():
     parser = argparse.ArgumentParser(description="Add randomly sampled parameters to the file of parameters to search")
     parser.add_argument('--config-file', default=CONFIG_FILE, help="Config file for which parameters to sample and how") 
     parser.add_argument('--output-file', default=HASH_TO_PARAMETERS_FILE, help="File holding the parameter sets to search and their identifying hash value")
-    parser.add_argument('--append', action="store_true", help="Whether or not to append new parameter sets to hash_to_parameters.tsv instead of rewriting it")
-    parser.add_argument('--count', type=int, default=1000, help="How many parameters sets to sample [1000]")
+    parser.add_argument('--append', action="store_true", help="Whether or not to append new parameter sets to hash_to_parameters.tsv instead of rewriting it. \
+                        To use specific parameter sets, add values to hash_to_parameters.tsv manually, using . in place of the hash, then run parameter_search.py with --append --count 0.")
+    parser.add_argument('--count', type=int, default=1000, help="How many parameters sets to sample")
     parser.add_argument('--benchmark-default', action="store_true", help="Whether or not to additonally run a benchmark of default parameters")
     parser.add_argument('--benchmark-mean', action="store_true", help="Whether or not to additionally run a benchmark of the mean parameters")
-    parser.add_argument('--static', action="store_true", help="Whether to simply load in some parameter sets from the code")
 
     args = parser.parse_args()
 
     param_search = ParameterSearch(args.append, args.config_file, args.output_file)
-    param_search.sample_parameter_space(args.count, args.benchmark_default, args.benchmark_mean, args.static)
+    param_search.sample_new_parameters(args.count, args.benchmark_default, args.benchmark_mean)
 
 if __name__ == "__main__":
     main()
